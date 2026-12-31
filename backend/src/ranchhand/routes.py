@@ -34,13 +34,33 @@ cors_config = CORSConfig(allow_origin=os.environ.get("CORS_ALLOW_ORIGIN", ""))
 app = APIGatewayHttpResolver(enable_validation=True, cors=cors_config)
 
 
-def unauthorized_response() -> Response | None:
-    """Return a 401 unless the request carries the shared bearer token in API_TOKEN."""
+def auth_required() -> bool:
+    """Fail closed: JWT auth is on unless AUTH_REQUIRED is explicitly "false"."""
+    return os.environ.get("AUTH_REQUIRED", "true").strip().lower() != "false"
+
+
+def has_jwt_claims() -> bool:
+    """True if API Gateway's JWT authorizer verified the caller and passed claims through."""
+    authorizer = (app.current_event.raw_event.get("requestContext") or {}).get("authorizer") or {}
+    claims = (authorizer.get("jwt") or {}).get("claims")
+    return isinstance(claims, dict) and bool(claims)
+
+
+def has_shared_token() -> bool:
+    """True if the request carries the shared bearer token in API_TOKEN."""
     expected = os.environ.get("API_TOKEN", "")
     header = app.current_event.headers.get("authorization", "")
     scheme, _, supplied = header.partition(" ")
 
-    if expected and scheme.lower() == "bearer" and hmac.compare_digest(supplied.encode(), expected.encode()):
+    return bool(expected) and scheme.lower() == "bearer" and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def unauthorized_response() -> Response | None:
+    """Return a 401 unless the request is authenticated for the configured auth mode.
+
+    AUTH_REQUIRED (default true) requires authorizer.jwt.claims; "false" falls back to API_TOKEN.
+    """
+    if has_jwt_claims() if auth_required() else has_shared_token():
         return None
 
     return Response(
