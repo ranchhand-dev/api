@@ -9,6 +9,7 @@ from ranchhand.repository import get_repository
 
 @pytest.fixture(autouse=True)
 def api_token(monkeypatch):
+    monkeypatch.setenv("AUTH_REQUIRED", "false")
     monkeypatch.setenv("API_TOKEN", TOKEN)
 
 

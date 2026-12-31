@@ -21,6 +21,7 @@ Resources:
         Variables:
           TABLE_NAME: ranchhand-herd
           LOG_LEVEL: INFO
+          AUTH_REQUIRED: ""
           API_TOKEN: ""
           CORS_ALLOW_ORIGIN: ""
           # Overridden for local runs by env.local.json (SAM only overrides variables declared here).

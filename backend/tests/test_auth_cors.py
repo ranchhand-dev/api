@@ -62,6 +62,82 @@ def test_unset_api_token_rejects_everything(table, monkeypatch, value):
         assert h.handler(event, None)["statusCode"] == 401
 
 
+CLAIMS = {"sub": "user-1"}
+
+
+def jwt_event(claims=CLAIMS, **fields):
+    event = api_event(body=json.dumps(BODY), **fields)
+    event["headers"].pop("authorization")
+    if claims is not None:
+        event["requestContext"]["authorizer"] = {"jwt": {"claims": claims}}
+    return event
+
+
+@pytest.fixture
+def jwt_mode(monkeypatch):
+    monkeypatch.setenv("AUTH_REQUIRED", "true")
+
+
+def test_jwt_claims_are_accepted_when_auth_required(table, jwt_mode):
+    assert h.handler(jwt_event(), None)["statusCode"] == 201
+
+
+@pytest.mark.parametrize("claims", [None, {}, "", []])
+def test_missing_or_empty_claims_return_401_when_auth_required(table, jwt_mode, claims):
+    event = jwt_event(claims)
+    if claims is not None:
+        event["requestContext"]["authorizer"] = {"jwt": {"claims": claims}}
+
+    response = h.handler(event, None)
+
+    assert response["statusCode"] == 401
+    assert table.scan()["Items"] == []
+
+
+@pytest.mark.parametrize("authorizer", [None, {}, {"jwt": None}, {"jwt": {}}, {"lambda": {"x": 1}}])
+def test_malformed_authorizer_returns_401_when_auth_required(table, jwt_mode, authorizer):
+    event = jwt_event(None)
+    event["requestContext"]["authorizer"] = authorizer
+
+    assert h.handler(event, None)["statusCode"] == 401
+
+
+def test_shared_token_is_ignored_when_auth_required(table, jwt_mode):
+    assert h.handler(api_event(body=json.dumps(BODY)), None)["statusCode"] == 401
+
+
+@pytest.mark.parametrize("value", [None, "", "TRUE", "yes", "0"])
+def test_auth_required_fails_closed_unless_explicitly_false(table, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("AUTH_REQUIRED")
+    else:
+        monkeypatch.setenv("AUTH_REQUIRED", value)
+
+    assert h.handler(api_event(body=json.dumps(BODY)), None)["statusCode"] == 401
+    assert h.handler(jwt_event(), None)["statusCode"] == 201
+
+
+def test_claims_are_ignored_when_auth_not_required(table):
+    assert h.handler(jwt_event(), None)["statusCode"] == 401
+
+
+def test_invalid_body_without_claims_returns_401_not_400_when_auth_required(table, jwt_mode):
+    event = jwt_event(None)
+    event["body"] = "{not json"
+
+    assert h.handler(event, None)["statusCode"] == 401
+
+
+def test_preflight_succeeds_without_claims_when_auth_required(jwt_mode, monkeypatch):
+    monkeypatch.setattr(routes.cors_config, "_allowed_origins", ["http://localhost:8000"])
+    event = api_event(
+        "OPTIONS /animals",
+        headers={"origin": "http://localhost:8000", "access-control-request-method": "GET"},
+    )
+
+    assert h.handler(event, None)["statusCode"] == 204
+
+
 def test_authorization_header_name_is_case_insensitive(table):
     event = api_event(body=json.dumps(BODY))
     event["headers"] = {"Authorization": f"bearer {TOKEN}"}

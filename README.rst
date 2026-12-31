@@ -72,12 +72,26 @@ it once, start DynamoDB Local and build the package as above, then run::
 
     sam local start-api
 
-The API listens on ``http://127.0.0.1:3000`` and uses the ``API_TOKEN`` and
-``CORS_ALLOW_ORIGIN`` values from ``env.local.json`` (``local-token`` and
-``http://localhost:8080``). Run ``scripts/build-local-package.sh`` and restart after
+The API listens on ``http://127.0.0.1:3000`` and uses the ``AUTH_REQUIRED``,
+``API_TOKEN`` and ``CORS_ALLOW_ORIGIN`` values from ``env.local.json`` (``false``,
+``local-token`` and ``http://localhost:8080``). Run ``scripts/build-local-package.sh`` and restart after
 changing anything under ``backend/src``::
 
     curl -H "Authorization: Bearer local-token" http://127.0.0.1:3000/animals
+
+Authentication
+--------------
+
+``AUTH_REQUIRED`` selects how requests are authenticated:
+
+- ``true`` (the default: any value other than ``false``, including unset,
+  behaves the same): the request must carry
+  ``requestContext.authorizer.jwt.claims``. Missing or empty claims get a 401,
+  so a deployment without the authorizer fails closed. ``API_TOKEN`` is
+  ignored.
+- ``false``: the request must carry ``Authorization: Bearer
+  <API_TOKEN>``.
+
 
 Frontend
 --------
